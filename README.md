@@ -81,3 +81,12 @@ Wenn das bleibt, obwohl ich das Setup angepasst habe (zram, nur eine Session gle
 - Was war die Ursache?
 - Wie hast du es gelöst, und was machst du nächstes Mal anders?
 -->
+
+## Wie dieses Projekt entsteht
+Ich baue den Server selbst auf und nutze Claude (KI-Assistent von Anthropic) dabei als Lernhilfe.
+
+**Claude** hat meine Fragen beantwortet, die Schritte grob vorgegeben und erklärt, das Gerüst für dieses README vorgeschlagen und meine Texte geprüft. Die Preisangaben hat Claude mit Quellen belegt und umformuliert, die Stromtabelle aus Schätzwerten berechnet.
+
+**Von mir** sind der Text zu Ziel und Hardware und alle Entscheidungen. Am Pi tippe ich alle Befehle selbst und nehme alle Einstellungen selbst vor. Fehler suche ich zuerst selbst. Komme ich an einer schweren Stelle nicht weiter, hilft mir Claude, und das steht dann beim jeweiligen Problem unter „Probleme & Lösungen“.
+
+**Meine Regel:** Ich übernehme nichts, das ich mir nicht selbst erklären oder herleiten kann. Ich arbeite so, dass ich den Server danach auch ohne KI nachbauen könnte.
