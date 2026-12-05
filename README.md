@@ -2,7 +2,7 @@
 
 Ein Raspberry Pi 4 als Homeserver, über den ich Claude Code mit meinem Obsidian-Vault jederzeit und von überall per Remote Control nutze.
 
-**Stand:** in Arbeit, Phase 1 von 7
+**Stand:** Phase 1 fertig, als Nächstes Phase 2 von 7
 
 ## Ziel
 Wenn ich in der Uni oder Bibliothek am iPad lerne, fehlt Claude im normalen Chat der Kontext: Er durchsucht alte Chats, und ich muss vieles neu erklären. Auf dem Pi läuft Claude Code direkt in meinem Obsidian-Vault. Er liest gezielt meine Notizen und die `CLAUDE.md` und trägt Ergebnisse direkt in den Vault ein. Ob das Token spart, messe ich, indem ich die gleiche Aufgabe einmal im Chat, einmal in Claude Code eingebe und den Verbrauch vergleiche.
@@ -22,7 +22,7 @@ Lernen will ich, wie man einen Linux-Server von Grund auf einrichtet und betreib
 | Speicher | microSD 16 GB (Toshiba Exceria) für den Start, später USB-SSD |
 | Netzteil | offizielles Raspberry-Pi-Netzteil, USB-C, 5,1 V / 3 A |
 | Gehäuse | offizielles Pi-4-Gehäuse, passiv gekühlt |
-| Netzwerk | LAN-Kabel direkt am Router (geplant) |
+| Netzwerk | WLAN als Übergang, später LAN-Kabel direkt am Router |
 | System | Raspberry Pi OS Lite (64-bit) |
 
 ### Warum ein Pi 4?
@@ -63,9 +63,12 @@ Wenn das bleibt, obwohl ich das Setup angepasst habe (zram, nur eine Session gle
 
 ## Entscheidungen
 <!-- Pro Entscheidung: Was stand zur Wahl, was hast du genommen, und warum? -->
+- **Raspberry Pi OS Lite (64-bit):** Lite hat keine Desktop-Oberfläche. Die brauche ich nicht, weil ich den Pi nur per SSH steuere, und so bleibt mehr RAM für Claude Code: Nach dem ersten Start waren nur 189 MiB belegt. 64 Bit, weil Claude Code nur auf 64-Bit-Systemen läuft.
+- **SSH nur mit Schlüssel:** Im Imager habe ich die Anmeldung per Public Key gewählt. Damit ist die Anmeldung per Passwort über SSH von Anfang an aus.
+- **WLAN als Übergang:** Ein LAN-Kabel hatte ich noch nicht. Bis es da ist, hängt der Pi direkt im WLAN vom Router, nicht am Powerline-Adapter, der bei mir öfter ausfällt.
 
 ## Setup-Schritte
-- [ ] Phase 1: System installieren und per SSH verbinden
+- [x] Phase 1: System installieren und per SSH verbinden
 - [ ] Phase 2: Updates und Absicherung
 - [ ] Phase 3: Tailscale
 - [ ] Phase 4: Vault-Sync
@@ -75,12 +78,40 @@ Wenn das bleibt, obwohl ich das Setup angepasst habe (zram, nur eine Session gle
 
 <!-- Pro Phase: die Befehle, und zu jedem in einem Satz, was er macht und warum. -->
 
+### Phase 1: System installieren und per SSH verbinden (05.12.2026)
+1. **SSH-Schlüssel auf dem PC erzeugen** (PowerShell): `ssh-keygen -t ed25519 -C "julian-pc"`. Der private Schlüssel `id_ed25519` bleibt auf dem PC, der öffentliche `id_ed25519.pub` kommt auf den Pi.
+2. **SD-Karte mit dem Raspberry Pi Imager beschreiben** (Version 2.0.8, installiert mit `winget install --id RaspberryPiFoundation.RaspberryPiImager`): Raspberry Pi OS Lite (64-bit), Hostname `brain-pi`, eigener Benutzer, WLAN mit Land DE, SSH mit meinem öffentlichen Schlüssel, Raspberry Pi Connect aus.
+3. **Vor dem ersten Start prüfen:** Der Imager schreibt die Einstellungen als cloud-init-Dateien (`user-data`, `network-config`) auf die Partition `bootfs`. Dort habe ich nachgesehen, ob Hostname, Schlüssel und WLAN-Land wirklich drinstehen. Ohne Bildschirm hätte ich einen Fehler sonst nicht bemerkt.
+4. **Pi starten und finden:** Karte rein, Strom an, ca. 4 Minuten warten. `ping brain-pi.local` findet den Pi über seinen Namen, ohne dass ich die IP-Adresse kennen muss.
+5. **Per SSH anmelden:** `ssh <benutzer>@brain-pi.local`. Beim ersten Mal den Fingerabdruck des Pi mit `yes` bestätigen, dann die Passphrase meines Schlüssels eingeben.
+6. **Prüfen:**
+   - `cloud-init status` → `done`: Die Einrichtung beim ersten Start ist fertig.
+   - `uname -m` → `aarch64`: Das System läuft in 64 Bit.
+   - `free -h`: Arbeitsspeicher und Swap.
+   - `vcgencmd measure_temp`: Temperatur im passiven Gehäuse.
+7. **Aktualisieren:** `sudo apt update` lädt nur die aktuelle Liste der verfügbaren Paketversionen und installiert nichts. `sudo apt full-upgrade -y` installiert danach die neueren Versionen und darf dafür auch Pakete ersetzen oder entfernen. Bei mir gab es nichts zu aktualisieren, und ein Neustart war nicht nötig (`/var/run/reboot-required` fehlte).
+
+**Messwerte nach dem ersten Start:**
+
+| Wert | Ergebnis |
+|---|---|
+| RAM gesamt / belegt / verfügbar | 3,7 GiB / 189 MiB / 3,5 GiB |
+| Swap | 2,0 GiB, leer |
+| Temperatur im Leerlauf | 48,7 °C |
+| System | Raspberry Pi OS Lite 64-bit auf Basis von Debian 13 „Trixie“ |
+
 ## Probleme & Lösungen
 <!-- Sofort mitschreiben, wenn etwas schiefgeht:
 - Was ist passiert? Fehlermeldung wörtlich.
 - Was war die Ursache?
 - Wie hast du es gelöst, und was machst du nächstes Mal anders?
 -->
+
+### Passphrase falsch abgeschrieben (Phase 1)
+- **Was passiert ist:** Bei `ssh` kam nach der Eingabe zweimal wieder `Enter passphrase for key …`. Bei `sudo` ging das Passwort erst beim dritten Mal (`Sorry, try again`).
+- **Ursache:** Ich hatte die Passphrase falsch aus meinem Notizbuch abgeschrieben. Dazu kommt, dass ich zwei Passwörter habe, die man leicht durcheinanderbringt: die Passphrase meines SSH-Schlüssels auf dem PC und das Passwort meines Benutzers auf dem Pi für `sudo`.
+- **Lösung:** Ich habe die Passphrase ohne den Pi getestet. `ssh-keygen -y -f $env:USERPROFILE\.ssh\id_ed25519` zeigt bei richtiger Passphrase den öffentlichen Schlüssel an. So wusste ich, dass es an der Passphrase lag und nicht am Pi. Den Befehl hat mir Claude gezeigt.
+- **Nächstes Mal:** Beide Passwörter im Notizbuch eindeutig beschriften.
 
 ## Wie dieses Projekt entsteht
 Ich baue den Server selbst auf und nutze Claude (KI-Assistent von Anthropic) dabei als Lernhilfe.
