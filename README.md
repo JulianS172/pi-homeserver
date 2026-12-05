@@ -2,7 +2,7 @@
 
 Ein Raspberry Pi 4 als Homeserver, über den ich Claude Code mit meinem Obsidian-Vault jederzeit und von überall per Remote Control nutze.
 
-**Stand:** Phase 1 fertig, als Nächstes Phase 2 von 7
+**Stand:** Phase 2 fertig, als Nächstes Phase 3 von 7
 
 ## Ziel
 Wenn ich in der Uni oder Bibliothek am iPad lerne, fehlt Claude im normalen Chat der Kontext: Er durchsucht alte Chats, und ich muss vieles neu erklären. Auf dem Pi läuft Claude Code direkt in meinem Obsidian-Vault. Er liest gezielt meine Notizen und die `CLAUDE.md` und trägt Ergebnisse direkt in den Vault ein. Ob das Token spart, messe ich, indem ich die gleiche Aufgabe einmal im Chat, einmal in Claude Code eingebe und den Verbrauch vergleiche.
@@ -66,10 +66,11 @@ Wenn das bleibt, obwohl ich das Setup angepasst habe (zram, nur eine Session gle
 - **Raspberry Pi OS Lite (64-bit):** Lite hat keine Desktop-Oberfläche. Die brauche ich nicht, weil ich den Pi nur per SSH steuere, und so bleibt mehr RAM für Claude Code: Nach dem ersten Start waren nur 189 MiB belegt. 64 Bit, weil Claude Code nur auf 64-Bit-Systemen läuft.
 - **SSH nur mit Schlüssel:** Im Imager habe ich die Anmeldung per Public Key gewählt. Damit ist die Anmeldung per Passwort über SSH von Anfang an aus.
 - **WLAN als Übergang:** Ein LAN-Kabel hatte ich noch nicht. Bis es da ist, hängt der Pi direkt im WLAN vom Router, nicht am Powerline-Adapter, der bei mir öfter ausfällt.
+- **Updates automatisch, auch für den Kernel:** Ich will den Pi einfach laufen lassen und mich möglichst gar nicht mehr darum kümmern müssen. Das Risiko: Geht bei einem nächtlichen Update etwas schief, sitze ich in der Uni oder Bibliothek und komme nicht an Claude und meinen Vault. Claude hatte deshalb geraten, Kernel-Updates von Hand zu machen. Ich habe mich trotzdem für automatisch entschieden. Ist der Pi morgens nicht erreichbar, denke ich zuerst an ein Update, und das Backup in Phase 6 wird dadurch wichtiger.
 
 ## Setup-Schritte
 - [x] Phase 1: System installieren und per SSH verbinden
-- [ ] Phase 2: Updates und Absicherung
+- [x] Phase 2: Updates und Absicherung
 - [ ] Phase 3: Tailscale
 - [ ] Phase 4: Vault-Sync
 - [ ] Phase 5: Claude Code mit Remote Control als systemd-Dienst
@@ -99,6 +100,42 @@ Wenn das bleibt, obwohl ich das Setup angepasst habe (zram, nur eine Session gle
 | Swap | 2,0 GiB, leer |
 | Temperatur im Leerlauf | 48,7 °C |
 | System | Raspberry Pi OS Lite 64-bit auf Basis von Debian 13 „Trixie“ |
+
+### Phase 2: Updates und Absicherung (05.12.2026)
+1. **Ist-Zustand prüfen:** `sudo sshd -T | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin|pubkeyauthentication)'` zeigt die SSH-Einstellungen, die wirklich gelten. Der Login per Passwort war schon aus, das hat der Imager in `/etc/ssh/sshd_config.d/50-cloud-init.conf` eingestellt. root durfte sich aber mit Schlüssel anmelden (`permitrootlogin without-password`).
+2. **SSH härten** mit einer eigenen Datei `/etc/ssh/sshd_config.d/10-hardening.conf`:
+   ```
+   PermitRootLogin no
+   PasswordAuthentication no
+   KbdInteractiveAuthentication no
+   ```
+   - Den Benutzer root gibt es auf jedem Linux-System, deshalb probieren Angreifer diesen Namen zuerst. Mit `no` ist diese Tür ganz zu, auch falls bei root irgendwann ein Schlüssel landet. Ich melde mich mit meinem eigenen Benutzer an und hole mir Admin-Rechte nur bei Bedarf mit `sudo`.
+   - Die anderen beiden Zeilen stehen schon in der Datei vom Imager. So stehen trotzdem alle meine Regeln an einem Ort.
+   - `10-`, weil sshd die Dateien alphabetisch liest und beim ersten gefundenen Wert bleibt. 10 kommt vor 50, also gewinnt meine Datei.
+   - `sudo sshd -t` prüft die Konfiguration auf Fehler, `sudo systemctl reload ssh` lädt sie neu. Danach habe ich den Login in einem zweiten Fenster getestet und das erste erst dann geschlossen. Ohne Bildschirm am Pi hätte ich mich sonst aussperren können.
+3. **Firewall (ufw):**
+   - `sudo apt install ufw -y` installiert sie. Nach der Installation ist sie noch aus.
+   - `sudo ufw allow 22/tcp` erlaubt SSH, bevor die Firewall angeht, sonst sperre ich mich aus.
+   - `sudo ufw enable` schaltet sie ein, auch nach jedem Neustart.
+   - `sudo ufw status verbose` zeigt: Eingehend ist alles zu außer Port 22, ausgehend ist alles offen.
+   - Die Firewall ist wie die Wände eines Hauses: Alle Türen sind zu, nur die Haustür an Port 22 nicht. Die geht nur mit meinem SSH-Schlüssel auf.
+4. **Automatische Updates (unattended-upgrades):**
+   - `sudo apt install unattended-upgrades -y`, dann `sudo dpkg-reconfigure -plow unattended-upgrades` und mit „Yes“ einschalten.
+   - `cat /etc/apt/apt.conf.d/20auto-upgrades` zeigt zwei Einsen: Die Paketliste wird täglich geholt, und die Updates werden täglich installiert. `systemctl list-timers 'apt-daily*'` zeigt die beiden Timer, die das auslösen.
+   - Eigene Datei `/etc/apt/apt.conf.d/52unattended-upgrades-local`:
+     ```
+     Unattended-Upgrade::Automatic-Reboot "true";
+     Unattended-Upgrade::Automatic-Reboot-Time "03:00";
+     Unattended-Upgrade::Origins-Pattern {
+             "origin=Raspberry Pi Foundation,codename=${distro_codename},label=Raspberry Pi Foundation";
+     };
+     ```
+   - Neu gestartet wird nur, wenn ein Update es verlangt, und dann um 3 Uhr. Dazu kommen Kernel und Firmware aus dem Raspberry-Pi-Archiv, sonst gäbe es automatisch nur Debian-Pakete.
+   - `52`, weil apt es andersherum macht als sshd: Hier gilt der zuletzt gelesene Wert. 52 kommt nach 50, also gewinnt wieder meine Datei.
+   - Geprüft mit `apt-config dump | grep -i automatic-reboot` und dem Probelauf `sudo unattended-upgrade --dry-run --debug`, der alle erlaubten Quellen anzeigt.
+5. **Swap prüfen:** `swapon --show` zeigt `/dev/zram0` mit 2 GiB. Das ist zram: Selten genutzte Daten werden komprimiert im RAM abgelegt statt auf der langsamen microSD. Das hatte das System schon selbst eingerichtet.
+
+Noch offen: WLAN abschalten, sobald das LAN-Kabel da ist.
 
 ## Probleme & Lösungen
 <!-- Sofort mitschreiben, wenn etwas schiefgeht:
