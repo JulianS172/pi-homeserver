@@ -2,7 +2,7 @@
 
 Ein Raspberry Pi 4 als Homeserver, über den ich Claude Code mit meinem Obsidian-Vault jederzeit und von überall per Remote Control nutze.
 
-**Stand:** Phase 2 fertig, als Nächstes Phase 3 von 7
+**Stand:** Phase 3 fertig, als Nächstes Phase 4 von 7
 
 ## Ziel
 Wenn ich in der Uni oder Bibliothek am iPad lerne, fehlt Claude im normalen Chat der Kontext: Er durchsucht alte Chats, und ich muss vieles neu erklären. Auf dem Pi läuft Claude Code direkt in meinem Obsidian-Vault. Er liest gezielt meine Notizen und die `CLAUDE.md` und trägt Ergebnisse direkt in den Vault ein. Ob das Token spart, messe ich, indem ich die gleiche Aufgabe einmal im Chat, einmal in Claude Code eingebe und den Verbrauch vergleiche.
@@ -67,11 +67,12 @@ Wenn das bleibt, obwohl ich das Setup angepasst habe (zram, nur eine Session gle
 - **SSH nur mit Schlüssel:** Im Imager habe ich die Anmeldung per Public Key gewählt. Damit ist die Anmeldung per Passwort über SSH von Anfang an aus.
 - **WLAN als Übergang:** Ein LAN-Kabel hatte ich noch nicht. Bis es da ist, hängt der Pi direkt im WLAN vom Router, nicht am Powerline-Adapter, der bei mir öfter ausfällt.
 - **Updates automatisch, auch für den Kernel:** Ich will den Pi einfach laufen lassen und mich möglichst gar nicht mehr darum kümmern müssen. Das Risiko: Geht bei einem nächtlichen Update etwas schief, sitze ich in der Uni oder Bibliothek und komme nicht an Claude und meinen Vault. Claude hatte deshalb geraten, Kernel-Updates von Hand zu machen. Ich habe mich trotzdem für automatisch entschieden. Ist der Pi morgens nicht erreichbar, denke ich zuerst an ein Update, und das Backup in Phase 6 wird dadurch wichtiger.
+- **Tailscale statt Portfreigabe am Router:** Mit einer Portfreigabe wäre SSH am Pi aus dem ganzen Internet erreichbar. Mit Tailscale bleibt am Router alles zu, und an den Pi kommen nur Geräte, die in meinem Tailscale-Konto angemeldet sind. Claude Code mit Remote Control braucht Tailscale nicht, das läuft über Anthropic. Tailscale brauche ich für SSH von unterwegs und später für eigene Dienste auf dem Pi.
 
 ## Setup-Schritte
 - [x] Phase 1: System installieren und per SSH verbinden
 - [x] Phase 2: Updates und Absicherung
-- [ ] Phase 3: Tailscale
+- [x] Phase 3: Tailscale
 - [ ] Phase 4: Vault-Sync
 - [ ] Phase 5: Claude Code mit Remote Control als systemd-Dienst
 - [ ] Phase 6: Umzug auf die SSD und Backups
@@ -136,6 +137,32 @@ Wenn das bleibt, obwohl ich das Setup angepasst habe (zram, nur eine Session gle
 5. **Swap prüfen:** `swapon --show` zeigt `/dev/zram0` mit 2 GiB. Das ist zram: Selten genutzte Daten werden komprimiert im RAM abgelegt statt auf der langsamen microSD. Das hatte das System schon selbst eingerichtet.
 
 Noch offen: WLAN abschalten, sobald das LAN-Kabel da ist.
+
+### Phase 3: Tailscale (05.12.2026)
+Tailscale verbindet meine Geräte zu einem privaten, verschlüsselten Netz, dem Tailnet. Jedes Gerät bekommt eine feste Adresse `100.x.y.z` und einen Namen. So komme ich von überall an den Pi, ohne dass er aus dem Internet erreichbar ist.
+
+1. **Konto anlegen** auf tailscale.com, über ein bestehendes Konto mit Zwei-Faktor-Anmeldung. Wer in dieses Konto kommt, kommt auch in mein Tailnet.
+2. **PC:** `winget install --id Tailscale.Tailscale`, dann über das Symbol in der Taskleiste anmelden. `tailscale status` zeigt den PC mit seiner 100er-Adresse.
+3. **Pi: Paketquelle einrichten und installieren.** Statt das Installationsskript ungesehen auszuführen (`curl … | sh`), habe ich die Schritte einzeln gemacht:
+   ```
+   curl -fsSL https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg | sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg > /dev/null
+   curl -fsSL https://pkgs.tailscale.com/stable/debian/trixie.tailscale-keyring.list | sudo tee /etc/apt/sources.list.d/tailscale.list
+   sudo apt update
+   sudo apt install tailscale -y
+   ```
+   - Die erste Datei ist der öffentliche Signaturschlüssel von Tailscale. Tailscale unterschreibt seine Pakete, und apt prüft mit diesem Schlüssel jede Unterschrift. Ein gefälschtes Paket würde apt ablehnen.
+   - Die zweite Datei sagt apt, woher es Tailscale holt. Mit `signed-by` gelten nur Pakete, die mit genau diesem Schlüssel unterschrieben sind.
+4. **Pi anmelden:** `sudo tailscale up` zeigt einen Link, den ich am PC im Browser geöffnet und bestätigt habe. So landet kein Passwort auf dem Pi.
+5. **Schlüsselablauf für den Pi abschalten** (Admin-Konsole → Gerät → Disable key expiry): Der Pi läuft dauerhaft. Liefe sein Schlüssel ab, während ich unterwegs bin, wäre er aus dem Tailnet raus, und neu anmelden könnte ich ihn nur zu Hause. Beim PC bleibt der Ablauf an. An dem sitze ich und kann mich jederzeit neu anmelden.
+6. **Tailscale automatisch aktualisieren:** `sudo tailscale set --auto-update`. unattended-upgrades aktualisiert nur Pakete von Debian und Raspberry Pi, Tailscale kommt aus einer eigenen Quelle.
+7. **Testen:**
+   - `tailscale ping brain-pi` vom PC: Die Antwort kommt direkt über das Heimnetz.
+   - `ssh <benutzer>@brain-pi` vom PC, dann auf dem Pi `echo $SSH_CONNECTION`: Die Verbindung kommt von der 100er-Adresse des PCs, läuft also durch Tailscale.
+   - Von unterwegs: iPhone mit der Tailscale-App nur im Mobilfunk (WLAN aus), dann auf dem Pi `tailscale ping <iPhone>`. Der Pi bekommt eine Antwort.
+
+An der Firewall musste ich nichts ändern. Tailscale baut seine Verbindungen von innen nach außen auf, und SSH läuft weiter über Port 22.
+
+`brain-pi.local` funktioniert nur zu Hause, `brain-pi` überall im Tailnet.
 
 ## Probleme & Lösungen
 <!-- Sofort mitschreiben, wenn etwas schiefgeht:
