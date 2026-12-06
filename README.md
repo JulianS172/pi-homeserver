@@ -2,7 +2,7 @@
 
 Ein Raspberry Pi 4 als Homeserver, über den ich Claude Code mit meinem Obsidian-Vault jederzeit und von überall per Remote Control nutze.
 
-**Stand:** Phase 3 fertig, als Nächstes Phase 4 von 7
+**Stand:** Phase 4 fertig, als Nächstes Phase 5 von 7
 
 ## Ziel
 Wenn ich in der Uni oder Bibliothek am iPad lerne, fehlt Claude im normalen Chat der Kontext: Er durchsucht alte Chats, und ich muss vieles neu erklären. Auf dem Pi läuft Claude Code direkt in meinem Obsidian-Vault. Er liest gezielt meine Notizen und die `CLAUDE.md` und trägt Ergebnisse direkt in den Vault ein. Ob das Token spart, messe ich, indem ich die gleiche Aufgabe einmal im Chat, einmal in Claude Code eingebe und den Verbrauch vergleiche.
@@ -68,12 +68,13 @@ Wenn das bleibt, obwohl ich das Setup angepasst habe (zram, nur eine Session gle
 - **WLAN als Übergang:** Ein LAN-Kabel hatte ich noch nicht. Bis es da ist, hängt der Pi direkt im WLAN vom Router, nicht am Powerline-Adapter, der bei mir öfter ausfällt.
 - **Updates automatisch, auch für den Kernel:** Ich will den Pi einfach laufen lassen und mich möglichst gar nicht mehr darum kümmern müssen. Das Risiko: Geht bei einem nächtlichen Update etwas schief, sitze ich in der Uni oder Bibliothek und komme nicht an Claude und meinen Vault. Claude hatte deshalb geraten, Kernel-Updates von Hand zu machen. Ich habe mich trotzdem für automatisch entschieden. Ist der Pi morgens nicht erreichbar, denke ich zuerst an ein Update, und das Backup in Phase 6 wird dadurch wichtiger.
 - **Tailscale statt Portfreigabe am Router:** Mit einer Portfreigabe wäre SSH am Pi aus dem ganzen Internet erreichbar. Mit Tailscale bleibt am Router alles zu, und an den Pi kommen nur Geräte, die in meinem Tailscale-Konto angemeldet sind. Claude Code mit Remote Control braucht Tailscale nicht, das läuft über Anthropic. Tailscale brauche ich für SSH von unterwegs und später für eigene Dienste auf dem Pi.
+- **Vault-Sync mit Syncthing:** Mir war wichtig, dass PC und Pi genau gleich sind, dass meine Daten bei mir bleiben und dass sich alles innerhalb von 2–3 Minuten abgleicht. Obsidian auf Handy oder iPad brauche ich nicht. Syncthing gleicht direkt zwischen meinen Geräten ab, ohne Cloud. Verworfen habe ich ein privates GitHub-Repo (meine Notizen lägen bei einem fremden Dienst), Obsidian Sync (Abo, und die App auf Handy und iPad brauche ich nicht) und Git mit dem Pi als Remote (umständlicher und langsamer). Der Nachteil: Eine Kopie außer Haus gibt es so nicht, die kommt in Phase 6.
 
 ## Setup-Schritte
 - [x] Phase 1: System installieren und per SSH verbinden
 - [x] Phase 2: Updates und Absicherung
 - [x] Phase 3: Tailscale
-- [ ] Phase 4: Vault-Sync
+- [x] Phase 4: Vault-Sync
 - [ ] Phase 5: Claude Code mit Remote Control als systemd-Dienst
 - [ ] Phase 6: Umzug auf die SSD und Backups
 - [ ] Phase 7: Doku fertigstellen
@@ -163,6 +164,48 @@ Tailscale verbindet meine Geräte zu einem privaten, verschlüsselten Netz, dem 
 An der Firewall musste ich nichts ändern. Tailscale baut seine Verbindungen von innen nach außen auf, und SSH läuft weiter über Port 22.
 
 `brain-pi.local` funktioniert nur zu Hause, `brain-pi` überall im Tailnet.
+
+### Phase 4: Vault-Sync mit Syncthing (05.–06.12.2026)
+Claude Code auf dem Pi braucht eine eigene Kopie meines Obsidian-Vaults. Syncthing gleicht den Vault-Ordner zwischen PC und Pi ab, in beide Richtungen und innerhalb von Sekunden. Die beiden Geräte reden direkt miteinander durch den Tailscale-Tunnel.
+
+1. **Syncthing auf dem Pi** aus der offiziellen Paketquelle, wie bei Tailscale mit Signaturschlüssel:
+   ```
+   sudo mkdir -p /etc/apt/keyrings
+   sudo curl -L -o /etc/apt/keyrings/syncthing-archive-keyring.gpg https://syncthing.net/release-key.gpg
+   echo "deb [signed-by=/etc/apt/keyrings/syncthing-archive-keyring.gpg] https://apt.syncthing.net/ syncthing stable-v2" | sudo tee /etc/apt/sources.list.d/syncthing.list
+   sudo apt update
+   sudo apt install syncthing -y
+   sudo systemctl enable --now syncthing@<benutzer>.service
+   ```
+   `@<benutzer>` startet Syncthing als mein Benutzer und nicht als root. So gehören mir die Vault-Dateien.
+2. **Automatische Updates:** Diese Version aktualisiert sich nicht selbst. In `52unattended-upgrades-local` steht deshalb zusätzlich `"origin=Syncthing,label=Syncthing";`. `${distro_codename}` geht hier nicht, weil der Codename bei Syncthing `debian` heißt und nicht `trixie`.
+3. **Firewall:** `sudo ufw allow in on tailscale0 to any port 22000 proto tcp`, dasselbe noch einmal mit `udp`. Syncthing ist so nur durch den Tailscale-Tunnel erreichbar, aus dem WLAN nicht.
+4. **Weboberfläche des Pi über einen SSH-Tunnel:** am PC `ssh -N -L 8385:127.0.0.1:8384 <benutzer>@brain-pi`, dann im Browser `http://127.0.0.1:8385`.
+   - In der Oberfläche lässt sich alles einstellen, auch mit welchen Geräten mein Vault geteilt wird. Deshalb lauscht sie nur auf `127.0.0.1`, ist also nur vom Pi selbst aus erreichbar.
+   - Der SSH-Tunnel leitet Port 8385 auf meinem PC verschlüsselt an diese Adresse auf dem Pi weiter. An die Oberfläche kommt damit nur, wer meinen SSH-Schlüssel hat. `-N` heißt: nur der Tunnel, keine Befehlszeile.
+5. **Syncthing auf dem PC:** `winget install --id BillStewart.SyncthingWindowsSetup --interactive`, für meinen Benutzer. Es startet bei jeder Anmeldung.
+6. **Keine fremden Server:** Auf beiden Geräten sind NAT traversal, Global Discovery, Local Discovery und Relaying aus. Stattdessen hat jedes Gerät die feste Tailscale-Adresse des anderen eingetragen (`tcp://<Tailscale-IP>:22000`). Gekoppelt sind die Geräte über ihre Geräte-ID, das ist der Fingerabdruck ihres Schlüssels.
+7. **Ausnahmen in der `.stignore`.** Die liegt auf beiden Geräten, weil sie selbst nicht synchronisiert wird:
+   ```
+   /.git
+   /.obsidian/workspace.json
+   /.obsidian/workspace-mobile.json
+   /.obsidian/cache
+   /.obsidian/plugins/obsidian-local-rest-api/data.json
+   /.trash
+   ```
+   - `.git` ist das Git-Backup, das Obsidian auf dem PC alle 10 Minuten anlegt. Würden zwei Rechner gleichzeitig in dieselbe Git-Datenbank schreiben und Syncthing die halbfertigen Dateien hin- und herkopieren, ginge sie kaputt. Auf dem Pi brauche ich sie auch nicht.
+   - Fensterzustand und Cache von Obsidian ändern sich ständig und gelten nur für ein Gerät.
+   - Der API-Schlüssel des Obsidian-Plugins Local REST API gilt nur für den PC.
+8. **Ordner teilen:** am PC mit einfacher Dateiversionierung (5 Versionen), am Pi unter `~/Vault` angenommen. In Syncthing 2.1 lassen sich Ignoriermuster erst nach dem Anlegen bearbeiten. Mit dem Haken „Ignoriermuster hinzufügen“ startet der Ordner pausiert, bis sie gespeichert sind.
+9. **Testen:**
+   - Pi → PC: `echo "Test vom Pi: $(date)" > ~/Vault/Sync-Test.md`, die Notiz war nach wenigen Sekunden in Obsidian.
+   - PC → Pi: eine Zeile in Obsidian ergänzt, `cat ~/Vault/Sync-Test.md` auf dem Pi zeigte sie.
+   - Löschen: `rm ~/Vault/Sync-Test.md` auf dem Pi. Die Notiz verschwand auch am PC, aber eine Kopie lag in `.stversions`.
+
+**Wenn Claude auf dem Pi eine Notiz löscht oder zerschießt,** hebt der PC die alte Fassung in `.stversions` auf, bevor er die Änderung übernimmt. Zusätzlich steht sie im Git-Backup am PC.
+
+**RAM** mit Tailscale und Syncthing: 283 MiB belegt (nach Phase 1: 189 MiB), 3,4 GiB verfügbar, Swap leer.
 
 ## Probleme & Lösungen
 <!-- Sofort mitschreiben, wenn etwas schiefgeht:
