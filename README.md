@@ -2,7 +2,7 @@
 
 Ein Raspberry Pi 4 als Homeserver, über den ich Claude Code mit meinem Obsidian-Vault jederzeit und von überall per Remote Control nutze.
 
-**Stand:** Phase 4 fertig, als Nächstes Phase 5 von 7
+**Stand:** fertig (12.12.2026). Der Pi läuft seit dem 05.12.2026 rund um die Uhr.
 
 ## Ziel
 Wenn ich in der Uni oder Bibliothek am iPad lerne, fehlt Claude im normalen Chat der Kontext: Er durchsucht alte Chats, und ich muss vieles neu erklären. Auf dem Pi läuft Claude Code direkt in meinem Obsidian-Vault. Er liest gezielt meine Notizen und die `CLAUDE.md` und trägt Ergebnisse direkt in den Vault ein. Ob das Token spart, messe ich, indem ich die gleiche Aufgabe einmal im Chat, einmal in Claude Code eingebe und den Verbrauch vergleiche.
@@ -43,11 +43,11 @@ Remote Control liefe auch auf meinem Gaming-PC, aber der müsste dafür rund um 
 | Raspberry Pi 4 | ca. 3 W | ca. 26 kWh | ca. 9 € |
 | Gaming-PC (Ryzen 5 5600, RX 5700 XT) | ca. 50–70 W | ca. 440–610 kWh | ca. 150–215 € |
 
-Rechnung: Leistung × 8760 h ÷ 1000 = kWh pro Jahr, mal Strompreis. Die Leistungswerte sind Schätzungen. Nachmessen mit einem Strommessgerät steht noch aus.
+Rechnung: Leistung × 8760 h ÷ 1000 = kWh pro Jahr, mal Strompreis. Die Leistungswerte sind Schätzungen, nicht gemessen.
 
 ### Grenzen
 - **RAM:** 4 GB sind genau das Minimum. Mehrere Claude-Sessions gleichzeitig werden eng.
-- **Speicher:** Die microSD ist langsam und verschleißt im Dauerbetrieb. Vor dem Dauerbetrieb ziehe ich auf eine SSD um.
+- **Speicher:** Die microSD ist langsam und verschleißt im Dauerbetrieb. Den Umzug auf eine SSD habe ich bewusst weggelassen, siehe Phase 6.
 - **Kühlung:** Im passiven Gehäuse kann der Pi heiß werden. Ab etwa 80 °C taktet er herunter.
 - **Plattform:** Der Pi läuft mit Linux auf ARM. Windows-spezifische Programme wie meinen GameFocus kann Claude dort bearbeiten, aber nicht testen.
 
@@ -59,27 +59,42 @@ Rechnung: Leistung × 8760 h ÷ 1000 = kWh pro Jahr, mal Strompreis. Die Leistun
 Wenn das bleibt, obwohl ich das Setup angepasst habe (zram, nur eine Session gleichzeitig), steige ich auf einen gebrauchten Mini-PC mit 16 GB um.
 
 ## Architektur
-<!-- Nach Phase 5: Welche Teile laufen wo, und wie reden sie miteinander? Am besten mit Diagramm. -->
+
+```mermaid
+flowchart LR
+    Handy["iPhone, iPad, Browser"] -- "claude.ai/code" --> A["Anthropic"]
+    A <-- "Remote Control" --> C
+    PC["PC mit Obsidian"] -- "Syncthing über Tailscale" --> S
+    PC -- "SSH über Tailscale" --> C
+    subgraph Pi["Raspberry Pi 4 (brain-pi)"]
+        C["Claude Code als Dienst"] --> V[("Vault")]
+        S["Syncthing"] --- V
+    end
+```
+
+- **Claude Code** läuft auf dem Pi als systemd-Dienst direkt im Vault. Vom Handy, iPad oder Browser erreiche ich ihn über claude.ai/code. Die Verbindung läuft über Anthropic, am Router ist dafür nichts offen.
+- **Syncthing** gleicht den Vault zwischen PC und Pi ab, direkt zwischen meinen Geräten über Tailscale, ohne Cloud.
+- **Tailscale** brauche ich für SSH von unterwegs und für den Abgleich, am Router bleibt alles zu.
 
 ## Entscheidungen
-<!-- Pro Entscheidung: Was stand zur Wahl, was hast du genommen, und warum? -->
 - **Raspberry Pi OS Lite (64-bit):** Lite hat keine Desktop-Oberfläche. Die brauche ich nicht, weil ich den Pi nur per SSH steuere, und so bleibt mehr RAM für Claude Code: Nach dem ersten Start waren nur 189 MiB belegt. 64 Bit, weil Claude Code nur auf 64-Bit-Systemen läuft.
 - **SSH nur mit Schlüssel:** Im Imager habe ich die Anmeldung per Public Key gewählt. Damit ist die Anmeldung per Passwort über SSH von Anfang an aus.
 - **WLAN als Übergang:** Ein LAN-Kabel hatte ich noch nicht. Bis es da ist, hängt der Pi direkt im WLAN vom Router, nicht am Powerline-Adapter, der bei mir öfter ausfällt.
-- **Updates automatisch, auch für den Kernel:** Ich will den Pi einfach laufen lassen und mich möglichst gar nicht mehr darum kümmern müssen. Das Risiko: Geht bei einem nächtlichen Update etwas schief, sitze ich in der Uni oder Bibliothek und komme nicht an Claude und meinen Vault. Claude hatte deshalb geraten, Kernel-Updates von Hand zu machen. Ich habe mich trotzdem für automatisch entschieden. Ist der Pi morgens nicht erreichbar, denke ich zuerst an ein Update, und das Backup in Phase 6 wird dadurch wichtiger.
+- **Updates automatisch, auch für den Kernel:** Ich will den Pi einfach laufen lassen und mich möglichst gar nicht mehr darum kümmern müssen. Das Risiko: Geht bei einem nächtlichen Update etwas schief, sitze ich in der Uni oder Bibliothek und komme nicht an Claude und meinen Vault. Claude hatte deshalb geraten, Kernel-Updates von Hand zu machen. Ich habe mich trotzdem für automatisch entschieden. Ist der Pi morgens nicht erreichbar, denke ich zuerst an ein Update. Geht gar nichts mehr, setze ich ihn mit dieser Anleitung neu auf.
 - **Tailscale statt Portfreigabe am Router:** Mit einer Portfreigabe wäre SSH am Pi aus dem ganzen Internet erreichbar. Mit Tailscale bleibt am Router alles zu, und an den Pi kommen nur Geräte, die in meinem Tailscale-Konto angemeldet sind. Claude Code mit Remote Control braucht Tailscale nicht, das läuft über Anthropic. Tailscale brauche ich für SSH von unterwegs und später für eigene Dienste auf dem Pi.
-- **Vault-Sync mit Syncthing:** Mir war wichtig, dass PC und Pi genau gleich sind, dass meine Daten bei mir bleiben und dass sich alles innerhalb von 2–3 Minuten abgleicht. Obsidian auf Handy oder iPad brauche ich nicht. Syncthing gleicht direkt zwischen meinen Geräten ab, ohne Cloud. Verworfen habe ich ein privates GitHub-Repo (meine Notizen lägen bei einem fremden Dienst), Obsidian Sync (Abo, und die App auf Handy und iPad brauche ich nicht) und Git mit dem Pi als Remote (umständlicher und langsamer). Der Nachteil: Eine Kopie außer Haus gibt es so nicht, die kommt in Phase 6.
+- **Vault-Sync mit Syncthing:** Mir war wichtig, dass PC und Pi genau gleich sind, dass meine Daten bei mir bleiben und dass sich alles innerhalb von 2–3 Minuten abgleicht. Obsidian auf Handy oder iPad brauche ich nicht. Syncthing gleicht direkt zwischen meinen Geräten ab, ohne Cloud. Verworfen habe ich ein privates GitHub-Repo (meine Notizen lägen bei einem fremden Dienst), Obsidian Sync (Abo, und die App auf Handy und iPad brauche ich nicht) und Git mit dem Pi als Remote (umständlicher und langsamer). Der Nachteil: Eine Kopie außer Haus gibt es so nicht. Gelöschte oder geänderte Notizen hebt Syncthing auf dem PC als ältere Version auf, dazu kommt das Git-Backup am PC.
+- **Claude Code über die apt-Quelle von Anthropic:** statt mit `curl | bash`. So läuft das Update von Claude Code nachts zusammen mit den anderen automatischen Updates.
+- **Claude Code läuft als mein Benutzer:** Das war am schnellsten. Claude darf damit alles, was mein Benutzer darf. Deshalb gilt `sudo` nur noch im jeweiligen Terminal und nur mit Passwort (siehe Probleme & Lösungen), und alles, was etwas verändert, muss ich am Handy bestätigen. Ein eigener Linux-Benutzer nur für Claude wäre sicherer, siehe Fazit.
+- **Höchstens 10 Chats gleichzeitig (`--capacity 10`):** Jeder ruhende Chat belegt auf dem Pi ca. 125 MiB RAM (gemessen: 1 Chat 402 MiB, 3 Chats 657 MiB). 10 Chats sind im schlimmsten Fall ca. 1,3 GB, das passt in die 4 GB. Alte Chats räume ich regelmäßig weg.
 
 ## Setup-Schritte
 - [x] Phase 1: System installieren und per SSH verbinden
 - [x] Phase 2: Updates und Absicherung
 - [x] Phase 3: Tailscale
 - [x] Phase 4: Vault-Sync
-- [ ] Phase 5: Claude Code mit Remote Control als systemd-Dienst
-- [ ] Phase 6: Umzug auf die SSD und Backups
-- [ ] Phase 7: Doku fertigstellen
-
-<!-- Pro Phase: die Befehle, und zu jedem in einem Satz, was er macht und warum. -->
+- [x] Phase 5: Claude Code mit Remote Control als systemd-Dienst
+- ~~Phase 6: Umzug auf die SSD und Backups~~ (bewusst weggelassen)
+- [x] Phase 7: Doku fertigstellen
 
 ### Phase 1: System installieren und per SSH verbinden (05.12.2026)
 1. **SSH-Schlüssel auf dem PC erzeugen** (PowerShell): `ssh-keygen -t ed25519 -C "julian-pc"`. Der private Schlüssel `id_ed25519` bleibt auf dem PC, der öffentliche `id_ed25519.pub` kommt auf den Pi.
@@ -207,18 +222,44 @@ Claude Code auf dem Pi braucht eine eigene Kopie meines Obsidian-Vaults. Syncthi
 
 **RAM** mit Tailscale und Syncthing: 283 MiB belegt (nach Phase 1: 189 MiB), 3,4 GiB verfügbar, Swap leer.
 
-## Probleme & Lösungen
-<!-- Sofort mitschreiben, wenn etwas schiefgeht:
-- Was ist passiert? Fehlermeldung wörtlich.
-- Was war die Ursache?
-- Wie hast du es gelöst, und was machst du nächstes Mal anders?
--->
+### Phase 5: Claude Code mit Remote Control als systemd-Dienst (06.12.2026)
+1. **Claude Code installieren** über die apt-Quelle von Anthropic (Kanal `stable`, arm64). Die Herkunft `o=Anthropic,l=Anthropic` habe ich in die Datei `52unattended-upgrades-local` eingetragen, damit Claude Code nachts automatisch aktualisiert wird.
+2. **Anmelden** mit `claude auth login` (Pro-Abo): Den angezeigten Link am PC öffnen und den Code zurück in den Pi einfügen.
+3. **`sudo` absichern:** Mit `visudo` die Datei `/etc/sudoers.d/90-sudo-pro-terminal` mit `Defaults timestamp_type=tty` angelegt. Test in einem zweiten Fenster: `sudo -n true` meldet „a password is required“. Warum, steht unter Probleme & Lösungen.
+4. **Dienst anlegen:** `/etc/systemd/system/claude-remote.service` mit `User=julian`, `WorkingDirectory=/home/julian/Vault`, `ExecStart=… claude remote-control --name brain-pi --capacity 10`, `Restart=always` und `RestartSec=30`. Der Dienst startet Claude Code beim Hochfahren und nach jedem Absturz neu, auch ohne offenes Terminal. Der allererste Start (dem Ordner vertrauen, Remote Control einschalten) musste einmal von Hand laufen.
+5. **Persönlichen Kontext einrichten:** `~/.claude/CLAUDE.md` mit Infos über mich und Regeln für den Vault, dazu die Plugins ponytail, obsidian und watch sowie git, ffmpeg und yt-dlp.
+6. **Testen:**
+   - vom iPhone `free -h` ausgeführt
+   - eine Datei vom Handy aus angelegt (mit Bestätigung am Handy), sie kam per Syncthing am PC an
+   - den Pi neu gestartet, Claude Code hat sich von selbst wieder verbunden
+   - vom Handy gefragt, was am Montag ansteht: Claude hat Trainingsplan und Aufgaben selbst im Vault gefunden
 
+**Was darf Claude auf dem Pi?** Claude Code läuft als mein Benutzer und arbeitet im Vault. Lesen und Notizen im Vault bearbeiten darf er ohne Nachfrage. Alles andere, zum Beispiel Programme installieren oder Befehle, die etwas außerhalb des Vaults ändern, muss ich am Handy bestätigen. `sudo` geht nur mit meinem Passwort im jeweiligen Terminal.
+
+### Phase 6: Umzug auf die SSD und Backups (bewusst weggelassen)
+Bisher hat der Pi keine Probleme gemacht, auch nicht die microSD-Karte. Falls doch, habe ich diese Anleitung und setze ihn damit neu auf. Was ich dann ändere, ergänze ich hier.
+
+## Probleme & Lösungen
 ### Passphrase falsch abgeschrieben (Phase 1)
 - **Was passiert ist:** Bei `ssh` kam nach der Eingabe zweimal wieder `Enter passphrase for key …`. Bei `sudo` ging das Passwort erst beim dritten Mal (`Sorry, try again`).
 - **Ursache:** Ich hatte die Passphrase falsch aus meinem Notizbuch abgeschrieben. Dazu kommt, dass ich zwei Passwörter habe, die man leicht durcheinanderbringt: die Passphrase meines SSH-Schlüssels auf dem PC und das Passwort meines Benutzers auf dem Pi für `sudo`.
 - **Lösung:** Ich habe die Passphrase ohne den Pi getestet. `ssh-keygen -y -f $env:USERPROFILE\.ssh\id_ed25519` zeigt bei richtiger Passphrase den öffentlichen Schlüssel an. So wusste ich, dass es an der Passphrase lag und nicht am Pi. Den Befehl hat mir Claude gezeigt.
 - **Nächstes Mal:** Beide Passwörter im Notizbuch eindeutig beschriften.
+
+### `sudo` galt für alle Fenster (Phase 5)
+- **Was passiert ist:** Beim Absichern für Claude Code fiel auf, dass `sudo` mit `timestamp_type=global` eingestellt war.
+- **Ursache:** Mit dieser Einstellung gilt ein einmal eingegebenes `sudo`-Passwort 15 Minuten lang für alle Programme meines Benutzers, nicht nur für das Terminal, in dem ich es eingegeben habe. Damit hätte auch der Claude-Dienst in dieser Zeit ohne Passwort root werden können.
+- **Lösung:** `Defaults timestamp_type=tty` in einer eigenen Datei unter `/etc/sudoers.d/`, angelegt mit `visudo`. Jetzt gilt das Passwort nur im eigenen Terminal. Geprüft mit `sudo -n true` in einem zweiten Fenster.
+- **Nächstes Mal:** Bevor ein Programm mit meinem Benutzer dauerhaft läuft, prüfen, was dieser Benutzer alles darf.
+
+## Fazit
+- **Ziel erreicht:** Der Pi läuft seit dem 05.12.2026 rund um die Uhr, ohne Absturz.
+- **Token:** Der Pi spart keine Token. Verbraucht wird bei Anthropic, egal wo Claude Code läuft. Aber Claude ist für mich wesentlich hilfreicher geworden: Vom Handy und vom iPad in der Uni greift er direkt auf meinen Obsidian-Vault zu, kennt meine Notizen und Pläne und trägt Ergebnisse selbst ein.
+- **Gelernt:** per SSH mit Schlüsseln arbeiten, Programme als systemd-Dienste laufen lassen, einen Server absichern (Firewall, automatische Updates, `sudo`), Tailscale und Syncthing einrichten.
+- **Bewusst offen:**
+  - ein eigener Linux-Benutzer nur für Claude, ohne `sudo` und nur mit Zugriff auf den Vault
+  - ein LAN-Kabel, falls das WLAN irgendwann nicht mehr stabil läuft
+  - Phase 6 (SSD und Backups), siehe oben
 
 ## Wie dieses Projekt entsteht
 Ich baue den Server selbst auf und nutze Claude (KI-Assistent von Anthropic) dabei als Lernhilfe.
