@@ -64,8 +64,10 @@ Wenn das bleibt, obwohl ich das Setup angepasst habe (zram, nur eine Session gle
 flowchart LR
     Handy["iPhone, iPad, Browser"] -- "claude.ai/code" --> A["Anthropic"]
     A <-- "Remote Control" --> C
-    PC["PC mit Obsidian"] -- "Syncthing über Tailscale" --> S
-    PC -- "SSH über Tailscale" --> C
+    PC["PC mit Obsidian"] -- "Syncthing" --> T["Tailscale"]
+    PC -- "SSH" --> T
+    T --> S
+    T --> C
     subgraph Pi["Raspberry Pi 4 (brain-pi)"]
         C["Claude Code als Dienst"] --> V[("Vault")]
         S["Syncthing"] --- V
@@ -93,7 +95,7 @@ flowchart LR
 - [x] Phase 3: Tailscale
 - [x] Phase 4: Vault-Sync
 - [x] Phase 5: Claude Code mit Remote Control als systemd-Dienst
-- ~~Phase 6: Umzug auf die SSD und Backups~~ (bewusst weggelassen)
+- ~~Phase 6: Umzug auf die SSD und Backups~~ (bewusst weggelassen, weil die SD-Karte bisher keine Probleme macht)
 - [x] Phase 7: Doku fertigstellen
 
 ### Phase 1: System installieren und per SSH verbinden (05.12.2026)
@@ -237,7 +239,7 @@ Claude Code auf dem Pi braucht eine eigene Kopie meines Obsidian-Vaults. Syncthi
 **Was darf Claude auf dem Pi?** Claude Code läuft als mein Benutzer und arbeitet im Vault. Lesen und Notizen im Vault bearbeiten darf er ohne Nachfrage. Alles andere, zum Beispiel Programme installieren oder Befehle, die etwas außerhalb des Vaults ändern, muss ich am Handy bestätigen. `sudo` geht nur mit meinem Passwort im jeweiligen Terminal.
 
 ### Phase 6: Umzug auf die SSD und Backups (bewusst weggelassen)
-Bisher hat der Pi keine Probleme gemacht, auch nicht die microSD-Karte. Falls doch, habe ich diese Anleitung und setze ihn damit neu auf. Was ich dann ändere, ergänze ich hier.
+Bewusst weggelassen, weil die microSD-Karte bisher keine Probleme macht. Auch sonst lief der Pi bisher ohne Probleme. Falls doch, habe ich diese Anleitung und setze ihn damit neu auf. Was ich dann ändere, ergänze ich hier.
 
 ## Probleme & Lösungen
 ### Passphrase falsch abgeschrieben (Phase 1)
